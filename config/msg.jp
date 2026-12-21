@@ -527,6 +527,7 @@ gui_window::main::menu:
     project:                  プロジェクト(P)
     read:                     読み込み
     run_prep:                 前処理の実行
+    run_prep_ono:             前処理を実行（オノマトペ）
     run_prep_dialog:          |-
         今すぐ前処理を実行してよろしいですか？
         この処理には時間がかかる場合があります。
@@ -548,6 +549,7 @@ gui_window::main::menu:
     vars_heads:               外部変数と見出し
     web:                      最新情報（Web）
     word_ass:                 関連語検索
+    similar_ono:              類似形式の語を検索
     word_freq:                抽出語リスト（Excel向け）
     word_search:              抽出語リスト
     words:                    抽出語

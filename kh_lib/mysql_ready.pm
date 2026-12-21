@@ -8,6 +8,7 @@ use kh_project;
 use kh_jchar;
 use kh_dictio;
 use kh_mailif;
+use kh_onomatopoeia;
 use mysql_exec;
 use mysql_ready::check;
 use mysql_ready::doclength;
@@ -1009,6 +1010,12 @@ sub reform{
 							   ($chk =~ /<h[1-5]>/io)
 							|| ($chk =~ /<\/h[1-5]>/io) 
 						){
+							$kh_hinshi = $i->[3];
+							last;
+						}
+					}
+					elsif($i->[2] eq 'オノマトペ'){         # 条件2:オノマトペ
+						if ( kh_onomatopoeia::is_onomatopoeia($chk) ){
 							$kh_hinshi = $i->[3];
 							last;
 						}

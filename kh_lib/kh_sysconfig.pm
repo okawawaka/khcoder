@@ -311,6 +311,7 @@ sub reset_parm{
 				"'22','形容詞（非自立）','形容詞-非自立', ''",
 				"'18','形容詞B','形容詞','ひらがな'",
 				"'14','形容詞','形容詞', ''",
+				"'23','オノマトペ','副詞','オノマトペ'",
 				"'19','副詞B','副詞','ひらがな'",
 				"'15','副詞','副詞', ''"
 		);
@@ -352,6 +353,24 @@ sub reset_parm{
 					VALUES
 						( $i )
 				") or die($i);
+			}
+		} else {
+			my $chk = $dbh->selectrow_array("SELECT COUNT(*) FROM hinshi_mecab WHERE hinshi_id = 23");
+			unless ($chk) {
+				my $rows = $dbh->selectall_arrayref("SELECT hinshi_id, kh_hinshi, condition1, condition2 FROM hinshi_mecab");
+				$dbh->do("DELETE FROM hinshi_mecab") or die;
+				my $inserted = 0;
+				for my $r (@$rows) {
+					if (!$inserted && $r->[0] == 19) {
+						$dbh->do("INSERT INTO hinshi_mecab (hinshi_id, kh_hinshi, condition1, condition2) VALUES ('23','オノマトペ','副詞','オノマトペ')") or die;
+						$inserted = 1;
+					}
+					my $q = join(',', map { my $v = defined($_) ? $_ : ''; $v =~ s/'/''/g; "'$v'" } @$r);
+					$dbh->do("INSERT INTO hinshi_mecab (hinshi_id, kh_hinshi, condition1, condition2) VALUES ($q)") or die;
+				}
+				unless ($inserted) {
+					$dbh->do("INSERT INTO hinshi_mecab (hinshi_id, kh_hinshi, condition1, condition2) VALUES ('23','オノマトペ','副詞','オノマトペ')") or die;
+				}
 			}
 		}
 

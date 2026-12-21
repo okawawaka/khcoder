@@ -525,6 +525,7 @@ gui_window::main::menu:
     project:                  Project
     read:                     Import Variables
     run_prep:                 Run Pre-Processing
+    run_prep_ono:             Run Pre-Processing (Onomatopoeia)
     run_prep_dialog:          |-
         Run Pre-Processing now?
         This may take some time.
@@ -547,6 +548,7 @@ gui_window::main::menu:
     vars_heads:               Variables & Headings
     web:                      Latest Info (Web)
     word_ass:                 Word Association
+    similar_ono:              Search Similar Onomatopoeia
     word_freq:                Word Frequency List (for Excel)
     word_search:              Frequency List
     words:                    Words
