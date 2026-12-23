@@ -210,6 +210,7 @@ sub prepare_db{
 
 sub read_hinshi_setting{
 	my $self = shift;
+	my $use_onomatopoeia = shift ? 1 : 0;
 	
 	my $dbh_csv = DBI->connect("dbi:CSV:", undef, undef, {
 		f_dir      => "./config",
@@ -244,6 +245,11 @@ sub read_hinshi_setting{
 			type => 'file',
 			thefile => $sql,
 		);
+
+	# 通常の「前処理の実行」ではオノマトペ品詞(hinshi_id=23)を除外し、オリジナルKH Coderと同一にする
+	unless ($use_onomatopoeia) {
+		$hinshi = [ grep { $_->[0] != 23 && $_->[1] ne 'オノマトペ' } @{$hinshi} ];
+	}
 
 	# プロジェクト内の既存の品詞選択を取得
 	my %current = ();

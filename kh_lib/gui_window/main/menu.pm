@@ -1448,7 +1448,7 @@ sub mc_morpho{
 	#SCREEN Plugin
 	$::main_gui->close_all;
 	my $w = gui_wait->start;           # Show "please wait" window
-	my $rtn = $self->mc_morpho_exec($reload);
+	my $rtn = $self->mc_morpho_exec($reload, 0);
 	unless ( $rtn ){                   # when failed...
 		$w->end(no_dialog => 1);
 		return 0;
@@ -1464,7 +1464,8 @@ sub mc_morpho{
 sub mc_morpho_exec{
 	my $self = shift;
 	my $reload = shift;
-	mysql_ready->first($reload) or return 0;
+	my $use_onomatopoeia = shift ? 1 : 0;
+	mysql_ready->first($reload, $use_onomatopoeia) or return 0;
 	$::project_obj->status_morpho(1);
 	return 1;
 }
@@ -1502,20 +1503,8 @@ sub mc_morpho_ono{
 	$::main_gui->close_all;
 	my $w = gui_wait->start;
 
-	# Pass 1: initial morphological analysis to inspect unknown/kana fragments
-	$::project_obj->read_hinshi_setting;
-	kh_dictio->readin->mark;
-	unless ( kh_morpho->run ) {
-		$w->end(no_dialog => 1);
-		return 0;
-	}
-
-	require kh_onomatopoeia;
-	my ($added_cnt, $err) = kh_onomatopoeia::discover_and_update_from_project();
-	print "[Onomatopoeia] Added $added_cnt candidate(s) to user dictionary.\n";
-
-	# Pass 2: standard preprocessing with updated dictionary
-	my $rtn = $self->mc_morpho_exec($reload);
+	# Run preprocessing in onomatopoeia mode using the curated user dictionary only
+	my $rtn = $self->mc_morpho_exec($reload, 1);
 	unless ( $rtn ){
 		$w->end(no_dialog => 1);
 		return 0;

@@ -23,11 +23,13 @@ my $data_per_1ins = 200;      # 一度にINSERTする値の数
 sub first{
 	my $class = shift;
 	my $reload = shift;
+	my $use_onomatopoeia = shift ? 1 : 0;
 	my $self;
 	$self->{temp} = 'temp';
 	bless $self, $class;
 
 	$::config_obj->in_preprocessing(1);
+	$::project_obj->{use_onomatopoeia} = $use_onomatopoeia;
 
 	# Reload Excel/CSV
 	if ($reload) {
@@ -55,7 +57,7 @@ sub first{
 	}
 
 	my $ta0 = new Benchmark;
-	$::project_obj->read_hinshi_setting;
+	$::project_obj->read_hinshi_setting($use_onomatopoeia);
 	kh_dictio->readin->mark;
 	kh_morpho->run or return 0;
 		my $ta1 = new Benchmark;

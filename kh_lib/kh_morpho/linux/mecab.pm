@@ -70,7 +70,23 @@ sub _run_morpho{
 	
 	# Run MeCab (UNIX like)
 	my $rcpath = '';
-	$rcpath = ' -r "'.$::config_obj->mecabrc_path.'"' if length($::config_obj->mecabrc_path);
+	my $orig_rc = $::config_obj->mecabrc_path;
+	my $std_rc_temp = '';
+	if (length($orig_rc)) {
+		if ($::project_obj && $::project_obj->{use_onomatopoeia}) {
+			$rcpath = ' -r "'.$orig_rc.'"';
+		} else {
+			require kh_onomatopoeia;
+			my $cand = $self->{output_temp}.'.mecabrc';
+			my $made = kh_onomatopoeia::make_standard_mecabrc($orig_rc, $cand);
+			if (length $made) {
+				$rcpath      = ' -r "'.$made.'"';
+				$std_rc_temp = $made;
+			} else {
+				$rcpath = ' -r "'.$orig_rc.'"';
+			}
+		}
+	}
 	
 	my $mecab_exe = 'mecab';
 	if ($::config_obj->all_in_one_pack) {
@@ -85,6 +101,7 @@ sub _run_morpho{
 	print "command line: $self->{cmdline}\n";
 	
 		system "$self->{cmdline}";
+	unlink $std_rc_temp if length($std_rc_temp) && -e $std_rc_temp;
 	
 	unless (-e $self->{output_temp}){
 		$self->Exec_Error("No output file");

@@ -41,6 +41,30 @@ sub find_mecabrc {
 	return -e $rc ? $rc : '';
 }
 
+sub make_standard_mecabrc {
+	my ($src_rc, $dst_rc) = @_;
+	return '' unless defined $src_rc && length $src_rc && -e $src_rc;
+	return '' unless defined $dst_rc && length $dst_rc;
+
+	open(my $in, '<:raw', $src_rc) or return '';
+	my @lines;
+	my $removed = 0;
+	while (my $line = <$in>) {
+		if ($line =~ /^\s*userdic\s*=/i) {
+			$removed = 1;
+			next;
+		}
+		push @lines, $line;
+	}
+	close $in;
+	return '' unless $removed;
+
+	open(my $out, '>:raw', $dst_rc) or return '';
+	print $out @lines;
+	close $out;
+	return $dst_rc;
+}
+
 sub find_userdic_path {
 	my $rc = find_mecabrc();
 	if ($rc && open(my $fh, '<:encoding(utf8)', $rc)) {

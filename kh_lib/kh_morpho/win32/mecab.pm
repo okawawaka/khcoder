@@ -84,6 +84,19 @@ sub _run_morpho{
 	my $pos = rindex($path,"/bin/");
 	$self->{dir} = substr($path,0,$pos);
 	my $chasenrc = $self->{dir}."/etc/mecabrc";
+	my $std_rc_temp = '';
+	unless ($::project_obj && $::project_obj->{use_onomatopoeia}) {
+		require kh_onomatopoeia;
+		my $cand = $self->{output_temp}.'.mecabrc';
+		my $made = kh_onomatopoeia::make_standard_mecabrc(
+			$::config_obj->os_path($chasenrc),
+			$::config_obj->os_path($cand)
+		);
+		if (length $made) {
+			$chasenrc    = $cand;
+			$std_rc_temp = $::config_obj->os_path($cand);
+		}
+	}
 	$self->{cmdline} = "mecab -Ochasen -p -r \"$chasenrc\" -o \"$self->{output_temp}\" \"$self->{target_temp}\"";
 	print "cmdline: $self->{cmdline}\n";
 	
@@ -99,6 +112,7 @@ sub _run_morpho{
 	) || $self->Exec_Error("Wi32::Process can not start");
 	$ChasenObj->Wait( Win32::Process->INFINITE )
 		|| $self->Exec_Error("Wi32::Process can not wait");
+	unlink $std_rc_temp if length($std_rc_temp) && -e $std_rc_temp;
 	
 	unless (-e $self->{output_temp}){
 		$self->Exec_Error("No output file");
