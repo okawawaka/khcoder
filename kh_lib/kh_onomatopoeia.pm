@@ -228,6 +228,65 @@ sub max_distance_for_length {
 	return 3;
 }
 
+sub _compile_userdic {
+	my ($csv) = @_;
+	my $base   = _mecab_base_dir();
+	my $sysdic = find_sysdic_dir();
+	my $udic   = find_userdic_path();
+	my $idx    = length($base) ? "$base/bin/mecab-dict-index.exe" : '';
+	if (!-e $idx && $^O !~ /MSWin32/i) {
+		$idx = '/usr/lib/mecab/mecab-dict-index';
+	}
+	if ($idx && -e $idx && $sysdic && $udic) {
+		my $os_idx    = $::config_obj->os_path($idx);
+		my $os_sysdic = $::config_obj->os_path($sysdic);
+		my $os_udic   = $::config_obj->os_path($udic);
+		my $os_csv    = $::config_obj->os_path($csv);
+		my $cmd = "\"$os_idx\" -d \"$os_sysdic\" -u \"$os_udic\" -f utf-8 -t utf-8 \"$os_csv\"";
+		my $rc = system($cmd);
+		return ($rc == 0) ? '' : "mecab-dict-index failed (exit=$rc)";
+	}
+	return '';
+}
+
+sub find_default_userdic_csv {
+	my $base = _mecab_base_dir();
+	my @candidates = (
+		'./config/onomatopoeia_userdic.default.csv',
+		'../build/onomatopoeia_userdic.default.csv',
+		'../../presets/onomatopoeia_userdic.default.csv',
+	);
+	if (length $base) {
+		push @candidates, "$base/../../presets/onomatopoeia_userdic.default.csv";
+		push @candidates, "$base/onomatopoeia_userdic.default.csv";
+	}
+	for my $p (@candidates) {
+		return $p if -e $p;
+	}
+	return '';
+}
+
+sub reset_dictionary_to_default {
+	my $default_csv = find_default_userdic_csv();
+	return (0, '初期状態の辞書ファイルが見つかりません。') unless $default_csv && -e $default_csv;
+
+	my $active_csv = find_userdic_csv();
+	my $dir = dirname($active_csv);
+	mkdir $dir unless -d $dir;
+
+	require File::Copy;
+	File::Copy::copy($default_csv, $active_csv)
+		or return (0, "辞書の復元に失敗しました: $!");
+
+	$CACHED_MTIME = -1;
+	load_onomatopoeia_set(1);
+
+	my $err = _compile_userdic($active_csv);
+	return (0, $err) if $err;
+
+	return (1, '');
+}
+
 sub append_words_and_compile {
 	my ($words_ref) = @_;
 	return (0, 'No words') unless $words_ref && @$words_ref;
@@ -269,21 +328,8 @@ sub append_words_and_compile {
 	load_onomatopoeia_set(1);
 
 	# Compile MeCab userdic if possible
-	my $base   = _mecab_base_dir();
-	my $sysdic = find_sysdic_dir();
-	my $udic   = find_userdic_path();
-	my $idx    = length($base) ? "$base/bin/mecab-dict-index.exe" : '';
-	if (!-e $idx && $^O !~ /MSWin32/i) {
-		$idx = '/usr/lib/mecab/mecab-dict-index';
-	}
-	if ($idx && -e $idx && $sysdic && $udic) {
-		my $os_idx    = $::config_obj->os_path($idx);
-		my $os_sysdic = $::config_obj->os_path($sysdic);
-		my $os_udic   = $::config_obj->os_path($udic);
-		my $os_csv    = $::config_obj->os_path($csv);
-		my $cmd = "\"$os_idx\" -d \"$os_sysdic\" -u \"$os_udic\" -f utf-8 -t utf-8 \"$os_csv\"";
-		system($cmd);
-	}
+	my $err = _compile_userdic($csv);
+	return (0, $err) if $err;
 
 	return (scalar(@to_add), '');
 }

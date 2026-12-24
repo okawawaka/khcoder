@@ -12,10 +12,12 @@ sub _new {
 	my $win  = $self->{win_obj};
 	$win->title($self->gui_jt('類似形式の語を検索（オノマトペ派生探索）'));
 
-	$self->{approved} = {};
-	$self->{rejected} = {};
-	$self->{results}  = [];
-	$self->{max_dist} = 2;
+	$self->{approved}       = {};
+	$self->{approved_order} = [];
+	$self->{approved_meta}  = {};
+	$self->{rejected}       = {};
+	$self->{results}        = [];
+	$self->{max_dist}       = 2;
 
 	# Top: seed input and options
 	my $top = $win->Frame(-borderwidth => 4)->pack(-fill => 'x');
@@ -53,6 +55,12 @@ sub _new {
 		-text    => $self->gui_jt('承認語から再探索'),
 		-font    => 'TKFN',
 		-command => sub { $self->run_search(1); },
+	)->pack(-side => 'left', -padx => 4);
+
+	$top->Button(
+		-text    => $self->gui_jt('承認語一覧'),
+		-font    => 'TKFN',
+		-command => sub { $self->open_approved_list; },
 	)->pack(-side => 'left', -padx => 4);
 
 	# Middle: candidate HList + KWIC context Text
@@ -117,6 +125,12 @@ sub _new {
 		-text    => $self->gui_jt('承認語を辞書へ反映'),
 		-font    => 'TKFN',
 		-command => sub { $self->save_to_dictionary; },
+	)->pack(-side => 'right', -padx => 4);
+
+	$bar->Button(
+		-text    => $self->gui_jt('辞書を初期状態に戻す'),
+		-font    => 'TKFN',
+		-command => sub { $self->reset_dictionary; },
 	)->pack(-side => 'right', -padx => 4);
 
 	$self->{status_lbl} = $win->Label(
@@ -201,14 +215,294 @@ sub mark_selected {
 	my $w = $r->{surface};
 
 	if ($kind eq 'approved') {
+		if (!$self->{approved}{$w}) {
+			push @{ $self->{approved_order} }, $w;
+		}
 		$self->{approved}{$w} = 1;
+		$self->{approved_meta}{$w} = {
+			nearest_seed => $r->{nearest_seed} // '',
+			distance     => $r->{distance} // '',
+			frequency    => $r->{frequency} // '',
+		};
 		delete $self->{rejected}{$w};
 	} else {
 		$self->{rejected}{$w} = 1;
-		delete $self->{approved}{$w};
+		if ($self->{approved}{$w}) {
+			delete $self->{approved}{$w};
+			delete $self->{approved_meta}{$w};
+			@{ $self->{approved_order} } = grep { $_ ne $w } @{ $self->{approved_order} };
+		}
 	}
 	$self->_refresh_hlist();
+	$self->_refresh_approved_list() if $self->{approved_win} && Tk::Exists($self->{approved_win});
 	$self->{hlist}->selectionSet($idx) if $idx < scalar(@{ $self->{results} });
+}
+
+sub open_approved_list {
+	my $self = shift;
+
+	if ($self->{approved_win} && Tk::Exists($self->{approved_win})) {
+		$self->{approved_win}->deiconify;
+		$self->{approved_win}->raise;
+		$self->_refresh_approved_list();
+		return;
+	}
+
+	my $awin = $self->win_obj->Toplevel();
+	$awin->title($self->gui_jt('承認語一覧（承認順）'));
+	$self->{approved_win} = $awin;
+
+	$awin->Label(
+		-text => $self->gui_jt('承認された語（承認した順番に表示）'),
+		-font => 'TKFN',
+	)->pack(-anchor => 'w', -padx => 6, -pady => 4);
+
+	$self->{approved_hlist} = $awin->Scrolled(
+		'HList',
+		-scrollbars => 'osoe',
+		-header     => 1,
+		-columns    => 5,
+		-font       => 'TKFN',
+		-width      => 58,
+		-height     => 16,
+		-background => 'white',
+		-selectmode => 'extended',
+	)->pack(-fill => 'both', -expand => 1, -padx => 6);
+
+	$self->{approved_hlist}->headerCreate(0, -text => $self->gui_jt('順番'));
+	$self->{approved_hlist}->headerCreate(1, -text => $self->gui_jt('語'));
+	$self->{approved_hlist}->headerCreate(2, -text => $self->gui_jt('元シード'));
+	$self->{approved_hlist}->headerCreate(3, -text => $self->gui_jt('距離'));
+	$self->{approved_hlist}->headerCreate(4, -text => $self->gui_jt('頻度'));
+
+	my $abar = $awin->Frame(-borderwidth => 4)->pack(-fill => 'x', -padx => 4, -pady => 4);
+
+	$abar->Button(
+		-text    => $self->gui_jt('選択した語の承認を取り消す'),
+		-font    => 'TKFN',
+		-command => sub { $self->cancel_selected_approved; },
+	)->pack(-side => 'left', -padx => 4);
+
+	$abar->Button(
+		-text    => $self->gui_jt('一括で承認を取り消す'),
+		-font    => 'TKFN',
+		-command => sub { $self->cancel_all_approved; },
+	)->pack(-side => 'left', -padx => 4);
+
+	$abar->Button(
+		-text    => $self->gui_jt('閉じる'),
+		-font    => 'TKFN',
+		-command => sub { $awin->destroy if Tk::Exists($awin); },
+	)->pack(-side => 'right', -padx => 4);
+
+	$abar->Button(
+		-text    => $self->gui_jt('Excelファイルで出力'),
+		-font    => 'TKFN',
+		-command => sub { $self->export_approved_excel; },
+	)->pack(-side => 'right', -padx => 4);
+
+	$self->_refresh_approved_list();
+}
+
+sub _refresh_approved_list {
+	my $self = shift;
+	return unless $self->{approved_hlist} && Tk::Exists($self->{approved_hlist});
+
+	my $hl = $self->{approved_hlist};
+	$hl->delete('all');
+
+	my $idx = 0;
+	for my $w (@{ $self->{approved_order} }) {
+		my $meta = $self->{approved_meta}{$w} || {};
+		$hl->add($idx);
+		$hl->itemCreate($idx, 0, -text => $idx + 1);
+		$hl->itemCreate($idx, 1, -text => $self->gui_jt($w));
+		$hl->itemCreate($idx, 2, -text => $self->gui_jt($meta->{nearest_seed} // ''));
+		$hl->itemCreate($idx, 3, -text => $meta->{distance} // '');
+		$hl->itemCreate($idx, 4, -text => $meta->{frequency} // '');
+		$idx++;
+	}
+}
+
+sub cancel_selected_approved {
+	my $self = shift;
+	return unless $self->{approved_hlist} && Tk::Exists($self->{approved_hlist});
+
+	my @sel = $self->{approved_hlist}->infoSelection;
+	unless (@sel) {
+		$self->{status_lbl}->configure(-text => $self->gui_jt('取り消す語を選択してください。'));
+		return;
+	}
+
+	my %to_remove;
+	for my $idx (@sel) {
+		my $w = $self->{approved_order}[$idx];
+		next unless defined $w;
+		$to_remove{$w} = 1;
+		delete $self->{approved}{$w};
+		delete $self->{approved_meta}{$w};
+	}
+	@{ $self->{approved_order} } = grep { !$to_remove{$_} } @{ $self->{approved_order} };
+
+	$self->_refresh_approved_list();
+	$self->_refresh_hlist();
+
+	my $cnt = scalar keys %to_remove;
+	$self->{status_lbl}->configure(
+		-text => $self->gui_jt("${cnt} 語の承認を取り消しました。")
+	);
+}
+
+sub cancel_all_approved {
+	my $self = shift;
+	my $cnt = scalar @{ $self->{approved_order} };
+	unless ($cnt) {
+		$self->{status_lbl}->configure(-text => $self->gui_jt('承認された語がありません。'));
+		return;
+	}
+
+	my $parent = ($self->{approved_win} && Tk::Exists($self->{approved_win}))
+		? $self->{approved_win}
+		: $self->win_obj;
+	my $confirm = $parent->messageBox(
+		-title   => 'KH Coder',
+		-type    => 'OKCancel',
+		-icon    => 'question',
+		-message => $self->gui_jt("承認された語（${cnt} 語）を一括で取り消しますか？"),
+	);
+	return unless $confirm =~ /^OK$/i;
+
+	$self->{approved}       = {};
+	$self->{approved_order} = [];
+	$self->{approved_meta}  = {};
+
+	$self->_refresh_approved_list();
+	$self->_refresh_hlist();
+
+	$self->{status_lbl}->configure(
+		-text => $self->gui_jt("承認された語（${cnt} 語）を一括で取り消しました。")
+	);
+}
+
+sub export_approved_excel {
+	my $self = shift;
+	my $parent = ($self->{approved_win} && Tk::Exists($self->{approved_win}))
+		? $self->{approved_win}
+		: $self->win_obj;
+
+	unless (@{ $self->{approved_order} }) {
+		$parent->messageBox(
+			-title   => 'KH Coder',
+			-type    => 'OK',
+			-icon    => 'info',
+			-message => $self->gui_jt('承認された語がありません。'),
+		);
+		return;
+	}
+
+	my @types = (
+		[ 'Excel Files', [qw/.xlsx/] ],
+		[ 'All files',   '*' ],
+	);
+	my $path = $parent->getSaveFile(
+		-defaultextension => '.xlsx',
+		-filetypes        => \@types,
+		-title            => $self->gui_jt('承認語一覧をExcelファイルで保存'),
+		-initialfile      => 'approved_onomatopoeia.xlsx',
+		-initialdir       => $self->gui_jchar($::config_obj->cwd),
+	);
+	return unless $path;
+
+	$path = gui_window->gui_jg_filename_win98($path);
+	$path = gui_window->gui_jg($path);
+	$path = $::config_obj->os_path($path);
+
+	eval {
+		require Excel::Writer::XLSX;
+		my $workbook  = Excel::Writer::XLSX->new($path);
+		die "ファイルを作成できませんでした: $!" unless $workbook;
+		my $worksheet = $workbook->add_worksheet('承認語一覧');
+
+		my $header_fmt = $workbook->add_format(bold => 1, align => 'center');
+		my $text_fmt   = $workbook->add_format(align => 'left', num_format => '@');
+		my $num_fmt    = $workbook->add_format(align => 'right', num_format => '0');
+
+		my @headers = ('順番', '語', '元シード', '距離', '頻度');
+		for my $col (0 .. $#headers) {
+			$worksheet->write(0, $col, $headers[$col], $header_fmt);
+		}
+
+		my $row = 1;
+		for my $w (@{ $self->{approved_order} }) {
+			my $meta = $self->{approved_meta}{$w} || {};
+			$worksheet->write($row, 0, $row, $num_fmt);
+			$worksheet->write_string($row, 1, $w, $text_fmt);
+			$worksheet->write_string($row, 2, ($meta->{nearest_seed} // ''), $text_fmt);
+			if (defined $meta->{distance} && $meta->{distance} ne '') {
+				$worksheet->write($row, 3, $meta->{distance}, $num_fmt);
+			} else {
+				$worksheet->write_string($row, 3, '', $text_fmt);
+			}
+			if (defined $meta->{frequency} && $meta->{frequency} ne '') {
+				$worksheet->write($row, 4, $meta->{frequency}, $num_fmt);
+			} else {
+				$worksheet->write_string($row, 4, '', $text_fmt);
+			}
+			$row++;
+		}
+		$workbook->close() or die "ファイルの保存に失敗しました: $!";
+	};
+	if ($@) {
+		$parent->messageBox(
+			-title   => 'KH Coder',
+			-type    => 'OK',
+			-icon    => 'error',
+			-message => $self->gui_jt("Excel出力エラー: $@"),
+		);
+		return;
+	}
+
+	$self->{status_lbl}->configure(-text => $self->gui_jt('承認語一覧をExcelファイルに出力しました。'));
+	$parent->messageBox(
+		-title   => 'KH Coder',
+		-type    => 'OK',
+		-icon    => 'info',
+		-message => $self->gui_jt('承認語一覧をExcelファイルに出力しました。'),
+	);
+}
+
+sub reset_dictionary {
+	my $self = shift;
+	my $confirm = $self->win_obj->messageBox(
+		-title   => 'KH Coder',
+		-type    => 'OKCancel',
+		-icon    => 'question',
+		-message => $self->gui_jt("オノマトペ辞書を配布時の初期状態に戻しますか？\n（これまで辞書に追加した語はリセットされます）"),
+	);
+	return unless $confirm =~ /^OK$/i;
+
+	my ($ok, $err) = kh_onomatopoeia::reset_dictionary_to_default();
+	if ($ok) {
+		$self->{status_lbl}->configure(
+			-text => $self->gui_jt('オノマトペ辞書を配布時の初期状態に戻しました。')
+		);
+		$self->win_obj->messageBox(
+			-title   => 'KH Coder',
+			-type    => 'OK',
+			-icon    => 'info',
+			-message => $self->gui_jt('オノマトペ辞書を配布時の初期状態に戻しました。'),
+		);
+	} else {
+		$self->{status_lbl}->configure(
+			-text => $self->gui_jt("辞書初期化エラー: $err")
+		);
+		$self->win_obj->messageBox(
+			-title   => 'KH Coder',
+			-type    => 'OK',
+			-icon    => 'error',
+			-message => $self->gui_jt("辞書初期化エラー: $err"),
+		);
+	}
 }
 
 sub save_to_dictionary {

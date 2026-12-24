@@ -527,7 +527,7 @@ gui_window::main::menu:
     project:                  プロジェクト(P)
     read:                     読み込み
     run_prep:                 前処理の実行
-    run_prep_ono:             前処理を実行（オノマトペ）
+    run_prep_ono:             前処理の実行（オノマトペ）
     run_prep_dialog:          |-
         今すぐ前処理を実行してよろしいですか？
         この処理には時間がかかる場合があります。
